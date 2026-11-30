@@ -64,4 +64,6 @@ export const LIMITS = {
   contact: { limit: 5, windowMs: 15 * 60_000 },
   newsletter: { limit: 5, windowMs: 15 * 60_000 },
   booking: { limit: 8, windowMs: 60 * 60_000 },
+  // Connexion, invitation et installation de l'espace interne, toutes confondues.
+  crm: { limit: 20, windowMs: 15 * 60_000 },
 } as const;

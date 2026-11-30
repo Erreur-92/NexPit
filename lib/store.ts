@@ -86,7 +86,7 @@ let pool: Pool | undefined;
  * pendant le build : construire la connexion à l'import ferait échouer
  * `next build` tant que `DATABASE_URL` n'est pas encore renseignée.
  */
-function getPool(): Pool {
+export function getPool(): Pool {
   if (pool) return pool;
 
   const url = process.env.DATABASE_URL;
