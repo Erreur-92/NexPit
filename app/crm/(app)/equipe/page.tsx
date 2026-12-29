@@ -3,7 +3,7 @@ import { PageHead } from "@/components/crm/ui";
 import { inviteMember, removeMember, revokeInvite } from "@/lib/crm/actions";
 import { list } from "@/lib/crm/db";
 import { fmtDate, type Invite } from "@/lib/crm/model";
-import { requireUser, team } from "@/lib/crm/session";
+import { isAdmin, requireUser, team } from "@/lib/crm/session";
 
 export const metadata = { title: "Équipe" };
 
@@ -26,12 +26,12 @@ export default async function TeamPage() {
                 </span>
                 {m.id === me.id ? (
                   <span className="label">Vous</span>
-                ) : (
+                ) : isAdmin(me) ? (
                   <ActionForm action={removeMember} confirm={`Retirer l'accès de ${m.name} ? Ses sessions ouvertes seront coupées.`}>
                     <input type="hidden" name="id" value={m.id} />
                     <button className="link text-[0.875rem] text-danger">Retirer l&apos;accès</button>
                   </ActionForm>
-                )}
+                ) : null}
               </li>
             ))}
           </ul>
@@ -50,10 +50,12 @@ export default async function TeamPage() {
                       {i.name} <span className="text-ink-3">{i.email}</span>{" "}
                       <span className="label">{i.expiresAt < now ? "expirée" : `jusqu'au ${fmtDate(i.expiresAt)}`}</span>
                     </span>
-                    <ActionForm action={revokeInvite}>
-                      <input type="hidden" name="id" value={i.id} />
-                      <button className="link text-[0.875rem]">Annuler</button>
-                    </ActionForm>
+                    {isAdmin(me) ? (
+                      <ActionForm action={revokeInvite}>
+                        <input type="hidden" name="id" value={i.id} />
+                        <button className="link text-[0.875rem]">Annuler</button>
+                      </ActionForm>
+                    ) : null}
                   </li>
                 ))}
               </ul>

@@ -63,3 +63,7 @@ export async function requireUser(): Promise<User> {
 export const team = cache(async (): Promise<Member[]> =>
   (await list<User>("user")).map((u) => ({ id: u.id, name: u.name, email: u.email })).reverse(),
 );
+
+/** Comptes de CRM_ADMINS : seuls à pouvoir retirer un accès ou annuler une invitation. Vide = personne. */
+export const isAdmin = (user: { email: string }) =>
+  (process.env.CRM_ADMINS ?? "").toLowerCase().split(",").map((e) => e.trim()).includes(user.email.toLowerCase());

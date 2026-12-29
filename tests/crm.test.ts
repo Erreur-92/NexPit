@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { contactsFromCsv, followUpOf, mondayOf, parseAmount, totals } from "@/lib/crm/model";
 import {
   base32Decode,
@@ -9,6 +9,7 @@ import {
   verifyPassword,
   verifyTotp,
 } from "@/lib/crm/security";
+import { isAdmin } from "@/lib/crm/session";
 
 // Secret des vecteurs de test de la RFC 6238 (annexe B), en base32.
 const RFC_SECRET = base32Encode(Buffer.from("12345678901234567890"));
@@ -132,5 +133,21 @@ describe("suivi des contacts", () => {
     expect(tone("contacte", "2026-12-29")).toBe("signal");
     expect(tone("", "2026-12-28")).toBe("danger");
     expect(tone("sans_suite", "2026-12-28")).toBe("muted");
+  });
+});
+
+describe("administrateurs", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("ne reconnaît que les adresses de CRM_ADMINS", () => {
+    vi.stubEnv("CRM_ADMINS", "ana@exemple.fr, Bob@Exemple.fr");
+    expect(isAdmin({ email: "Ana@exemple.fr" })).toBe(true);
+    expect(isAdmin({ email: "bob@exemple.fr" })).toBe(true);
+    expect(isAdmin({ email: "b@exemple.fr" })).toBe(false);
+  });
+
+  it("n'accorde rien sans configuration", () => {
+    vi.stubEnv("CRM_ADMINS", undefined);
+    expect(isAdmin({ email: "ana@exemple.fr" })).toBe(false);
   });
 });

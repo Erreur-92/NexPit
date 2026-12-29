@@ -36,6 +36,10 @@ export default async function LoginPage() {
         </div>
         <button className="btn justify-center">Se connecter</button>
       </ActionForm>
+      <p className="mt-8 text-[0.875rem] text-ink-3">
+        Pas encore de compte ? Demandez à un membre de l&apos;équipe de vous inviter depuis la page Équipe : vous recevrez un
+        lien personnel pour créer votre accès.
+      </p>
     </main>
   );
 }

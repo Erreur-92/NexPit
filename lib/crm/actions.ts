@@ -28,7 +28,7 @@ import {
   type User,
 } from "./model";
 import { DUMMY_HASH, hashPassword, newTotpSecret, passwordProblem, sha256, verifyPassword, verifyTotp } from "./security";
-import { closeSession, crmPath, openSession, requireUser } from "./session";
+import { closeSession, crmPath, isAdmin, openSession, requireUser } from "./session";
 
 /**
  * Actions de l'espace interne. Toutes, sauf les trois d'accès, commencent par
@@ -175,14 +175,13 @@ export async function inviteMember(_: FormState, form: FormData): Promise<FormSt
     : { ok: false };
   refresh();
   return ok(
-    sent.ok
-      ? `Invitation envoyée à ${email}.`
-      : `L'email n'a pas pu partir. Transmettez vous-même ce lien à ${name} (valable ${INVITE_DAYS} jours) : ${link}`,
+    // Le lien est toujours affiché : un email accepté par le SMTP peut finir en quarantaine chez le destinataire.
+    `${sent.ok ? `Invitation envoyée à ${email}. Si elle n'arrive pas, transmettez` : "L'email n'a pas pu partir. Transmettez"} vous-même ce lien à ${name} (valable ${INVITE_DAYS} jours) : ${link}`,
   );
 }
 
 export async function revokeInvite(_: FormState, form: FormData): Promise<FormState> {
-  await requireUser();
+  if (!isAdmin(await requireUser())) return fail("Seuls les administrateurs peuvent annuler une invitation.");
   await remove("invite", str(form, "id", 100));
   refresh();
   return ok("");
@@ -191,6 +190,7 @@ export async function revokeInvite(_: FormState, form: FormData): Promise<FormSt
 /** Retirer l'accès coupe aussi les sessions ouvertes. Pour un téléphone perdu : retirer, puis réinviter. */
 export async function removeMember(_: FormState, form: FormData): Promise<FormState> {
   const me = await requireUser();
+  if (!isAdmin(me)) return fail("Seuls les administrateurs peuvent retirer un accès.");
   const id = str(form, "id", 100);
   if (id === me.id) return fail("Vous ne pouvez pas retirer votre propre accès.");
   await remove("user", id);
