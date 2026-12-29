@@ -91,6 +91,15 @@ export async function insert(kind: Kind, data: Record<string, unknown>, id = new
   return id;
 }
 
+/** Tout ou rien : une seule requête, donc pas de lot à moitié enregistré. */
+export async function insertMany(kind: Kind, rows: Record<string, unknown>[]): Promise<void> {
+  await sql("INSERT INTO crm_records (kind, id, data) SELECT $1, id, data::jsonb FROM unnest($2::text[], $3::text[]) AS t(id, data)", [
+    kind,
+    rows.map(() => newId()),
+    rows.map(serialize),
+  ]);
+}
+
 /**
  * Lecture, modification en place et réécriture sous verrou de ligne : deux
  * collègues qui cochent deux tâches du même projet ne s'écrasent pas.

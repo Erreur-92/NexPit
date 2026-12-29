@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mondayOf, parseAmount, totals } from "@/lib/crm/model";
+import { contactsFromCsv, followUpOf, mondayOf, parseAmount, totals } from "@/lib/crm/model";
 import {
   base32Decode,
   base32Encode,
@@ -83,5 +83,54 @@ describe("agenda", () => {
     expect(mondayOf("2026-11-27")).toBe("2026-11-23"); // vendredi
     expect(mondayOf("2026-11-29")).toBe("2026-11-23"); // dimanche
     expect(mondayOf("2026-11-23")).toBe("2026-11-23");
+  });
+});
+
+describe("import CSV des contacts", () => {
+  const HEAD = "Entreprise,Catégorie,Interlocuteur,Fonction,Email,Téléphone,Site web,SIREN / SIRET,N° TVA,Adresse de facturation,Notes";
+
+  it("lit le modèle, guillemets et fins de ligne Windows compris", () => {
+    const { contacts, errors } = contactsFromCsv(
+      `${HEAD}\r\nDupont & Co,Prospect,Ana Exemple,Gérante,ana@exemple.fr,04 00 00 00 00,https://exemple.fr,123,,"1 rue A, 03000 Moulins","Dit ""oui"" ; à revoir"\r\n\r\n`,
+    );
+    expect(errors).toEqual([]);
+    expect(contacts).toHaveLength(1);
+    expect(contacts[0]).toMatchObject({
+      company: "Dupont & Co",
+      category: "prospect",
+      followUp: "a_contacter",
+      siret: "123",
+      vat: "",
+      address: "1 rue A, 03000 Moulins",
+      notes: 'Dit "oui" ; à revoir',
+    });
+  });
+
+  it("accepte le point-virgule d'Excel et ne met pas un client « à contacter »", () => {
+    const { contacts, errors } = contactsFromCsv("Entreprise;Catégorie;Notes\nDupont;Client;a, b");
+    expect(errors).toEqual([]);
+    expect(contacts[0]).toMatchObject({ company: "Dupont", category: "client", followUp: "", notes: "a, b" });
+  });
+
+  it("signale la ligne fautive", () => {
+    expect(contactsFromCsv(`${HEAD}\nA,Prospect,,,pas-un-email`).errors).toEqual(["Ligne 2, Email : format invalide"]);
+    expect(contactsFromCsv("Entreprise,Catégorie\nA,Prospect\nB,Prospect,en trop").errors[0]).toMatch(/^Ligne 3 : trop de colonnes/);
+    expect(contactsFromCsv("Entreprise,Catégorie\nA,Voisin").errors).toEqual(["Ligne 2, Catégorie : valeur invalide"]);
+    expect(contactsFromCsv('Entreprise,Catégorie\n"A,Prospect').errors).toHaveLength(1);
+    expect(contactsFromCsv("Nom,Ville\nA,B").errors[0]).toBe("Colonnes non reconnues : Nom, Ville");
+  });
+});
+
+describe("suivi des contacts", () => {
+  const tone = (followUp: string, followUpDate = "") => followUpOf({ followUp, followUpDate }, "2026-12-29")?.tone;
+
+  it("donne une couleur par situation, la date primant sur le statut", () => {
+    expect(followUpOf({}, "2026-12-29")).toBeNull();
+    expect(tone("a_contacter")).toBe("ink");
+    expect(tone("contacte")).toBe("ok");
+    expect(tone("contacte", "2026-12-30")).toBe("plain");
+    expect(tone("contacte", "2026-12-29")).toBe("signal");
+    expect(tone("", "2026-12-28")).toBe("danger");
+    expect(tone("sans_suite", "2026-12-28")).toBe("muted");
   });
 });

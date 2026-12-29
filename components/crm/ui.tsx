@@ -5,6 +5,7 @@ import type { Row } from "@/lib/crm/db";
 import {
   euros,
   fmtDate,
+  followUpOf,
   MODULES,
   totals,
   type Contact,
@@ -13,6 +14,7 @@ import {
   type Member,
   type ModuleKind,
   type Party,
+  type Tone,
 } from "@/lib/crm/model";
 import { crmPath } from "@/lib/crm/session";
 import { ActionForm } from "./client";
@@ -30,7 +32,7 @@ export function PageHead({ title, back, children }: { title: string; back?: stri
         ) : null}
         <h1 className="display d3 mt-2">{title}</h1>
       </div>
-      {children ? <div className="flex flex-wrap gap-3">{children}</div> : null}
+      {children ? <div className="flex flex-wrap items-start gap-3">{children}</div> : null}
     </header>
   );
 }
@@ -47,14 +49,21 @@ export function Empty({ children }: { children: ReactNode }) {
   return <p className="border border-dashed border-rule-strong p-6 text-ink-3">{children}</p>;
 }
 
-export function Badge({ children, tone = "plain" }: { children: ReactNode; tone?: "plain" | "signal" | "ok" | "danger" }) {
+export function Badge({ children, tone = "plain" }: { children: ReactNode; tone?: Tone }) {
   const tones = {
     plain: "border-rule-strong text-ink-2",
+    ink: "border-ink bg-ink text-paper",
+    muted: "border-rule bg-paper-edge text-ink-3",
     signal: "border-signal-deep bg-signal text-ink",
     ok: "border-ok text-ok",
     danger: "border-danger text-danger",
   };
   return <span className={`label inline-block border px-2 py-0.5 ${tones[tone]}`}>{children}</span>;
+}
+
+export function FollowUpBadge({ contact }: { contact: Contact }) {
+  const state = followUpOf(contact);
+  return state ? <Badge tone={state.tone}>{state.label}</Badge> : null;
 }
 
 export function Progress({ value }: { value: number }) {

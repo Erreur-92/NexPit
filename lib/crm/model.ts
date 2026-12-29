@@ -23,7 +23,11 @@ export type Invite = Row & { email: string; name: string; totpSecret: string; ex
 export type Session = Row & { userId: string; expiresAt: string };
 export type Member = { id: string; name: string; email: string };
 
-export type Contact = Row & Record<"company" | "category" | "person" | "role" | "email" | "phone" | "website" | "siret" | "vat" | "address" | "notes", string>;
+export type Contact = Row & Record<"company" | "category" | "person" | "role" | "email" | "phone" | "website" | "siret" | "vat" | "address" | "notes", string> & {
+  /** Absents des fiches créées avant le suivi. */
+  followUp?: string;
+  followUpDate?: string;
+};
 export type Task = { id: string; title: string; done: boolean; assignee: string };
 export type Project = Row &
   Record<"name" | "contactId" | "status" | "start" | "deadline" | "description", string> & {
@@ -75,6 +79,12 @@ export const CONTACT_CATEGORIES = [
   ["fournisseur", "Fournisseur"],
 ] as const;
 
+export const FOLLOW_UPS = [
+  ["a_contacter", "À contacter"],
+  ["contacte", "Contacté"],
+  ["sans_suite", "Sans suite"],
+] as const;
+
 export const PROJECT_STATUSES = [
   ["en_cours", "En cours"],
   ["a_venir", "À venir"],
@@ -96,6 +106,8 @@ export const MODULES = {
     fields: [
       { name: "company", label: "Entreprise / organisation", required: true },
       { name: "category", label: "Catégorie", type: "select", required: true, options: CONTACT_CATEGORIES },
+      { name: "followUp", label: "Suivi", type: "select", options: FOLLOW_UPS },
+      { name: "followUpDate", label: "Relancer le", type: "date" },
       { name: "person", label: "Interlocuteur" },
       { name: "role", label: "Fonction" },
       { name: "email", label: "Email", type: "email" },
@@ -144,6 +156,16 @@ export const FORMATS: Partial<Record<NonNullable<Field["type"]>, RegExp>> = {
   "datetime-local": /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/,
 };
 
+/** Nettoie et contrôle une valeur saisie ou importée. */
+export function readField(f: Field, raw: string): { value: string; error?: string } {
+  const value = raw.trim().slice(0, f.type === "textarea" ? 10_000 : 300);
+  const format = f.type ? FORMATS[f.type] : undefined;
+  if (f.required && !value) return { value, error: `${f.label} : obligatoire` };
+  if (value && f.options && !f.options.some(([k]) => k === value)) return { value, error: `${f.label} : valeur invalide` };
+  if (value && format && !format.test(value)) return { value, error: `${f.label} : format invalide` };
+  return { value };
+}
+
 /** Libellé d'une valeur de liste, ou la valeur brute si elle est inconnue. */
 export function labelOf(options: readonly (readonly [string, string])[], value: string): string {
   return options.find(([k]) => k === value)?.[1] ?? value;
@@ -175,6 +197,99 @@ export function fmtDate(iso: string, opts: Intl.DateTimeFormatOptions = { day: "
 
 /** « 27 nov. 14:30 » à partir d'une heure murale. */
 export const fmtStamp = (wall: string) => `${fmtDate(wall, { day: "numeric", month: "short" })} ${wall.slice(11, 16)}`;
+
+/* --- Suivi des contacts ---------------------------------------------------- */
+
+export type Tone = "plain" | "ink" | "signal" | "ok" | "danger" | "muted";
+
+/** Pastille de suivi : une date de relance prime sur le statut, sauf « Sans suite ». */
+export function followUpOf(c: Pick<Contact, "followUp" | "followUpDate">, day = today()): { label: string; tone: Tone } | null {
+  if (c.followUp === "sans_suite") return { label: "Sans suite", tone: "muted" };
+  if (c.followUpDate) {
+    if (c.followUpDate === day) return { label: "Relancer aujourd'hui", tone: "signal" };
+    const date = fmtDate(c.followUpDate);
+    return c.followUpDate < day ? { label: `En retard : ${date}`, tone: "danger" } : { label: `Relancer le ${date}`, tone: "plain" };
+  }
+  if (!c.followUp) return null;
+  return { label: labelOf(FOLLOW_UPS, c.followUp), tone: c.followUp === "contacte" ? "ok" : "ink" };
+}
+
+/* --- Import CSV ------------------------------------------------------------ */
+
+/** En-têtes du modèle de fichier → champs de la fiche contact. */
+const CSV_COLUMNS: Record<string, (typeof MODULES)["contact"]["fields"][number]["name"]> = {
+  Entreprise: "company",
+  Catégorie: "category",
+  Interlocuteur: "person",
+  Fonction: "role",
+  Email: "email",
+  Téléphone: "phone",
+  "Site web": "website",
+  "SIREN / SIRET": "siret",
+  "N° TVA": "vat",
+  "Adresse de facturation": "address",
+  Notes: "notes",
+};
+
+/** Lignes et cellules d'un CSV, ou null si un guillemet n'est jamais refermé. */
+function parseCsv(text: string): string[][] | null {
+  // Excel en français enregistre ses CSV avec des points-virgules.
+  const sep = text.split("\n", 1)[0].includes(";") ? ";" : ",";
+  const rows: string[][] = [[]];
+  let cell = "";
+  let quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) {
+      if (c !== '"') cell += c;
+      else if (text[i + 1] === '"') cell += text[++i];
+      else quoted = false;
+    } else if (c === '"' && !cell) quoted = true;
+    else if (c === sep || c === "\n") {
+      rows[rows.length - 1].push(cell);
+      cell = "";
+      if (c === "\n") rows.push([]);
+    } else if (c !== "\r") cell += c;
+  }
+  rows[rows.length - 1].push(cell);
+  return quoted ? null : rows;
+}
+
+/** Fiches lues dans un CSV au format du modèle. Les numéros de ligne comptent l'en-tête. */
+export function contactsFromCsv(text: string): { contacts: Record<string, string>[]; errors: string[] } {
+  const rows = parseCsv(text);
+  if (!rows) return { contacts: [], errors: ["Un guillemet n'est pas refermé dans le fichier"] };
+  const headers = rows[0].map((h) => h.trim());
+  const unknown = headers.filter((h) => h && !Object.hasOwn(CSV_COLUMNS, h));
+  if (unknown.length || !headers.includes("Entreprise")) {
+    const found = unknown.length ? `Colonnes non reconnues : ${unknown.join(", ").slice(0, 200)}` : "Colonne Entreprise absente";
+    return { contacts: [], errors: [found, `Colonnes attendues : ${Object.keys(CSV_COLUMNS).join(", ")}`] };
+  }
+
+  const contacts: Record<string, string>[] = [];
+  const errors: string[] = [];
+  rows.slice(1).forEach((cells, i) => {
+    if (!cells.some((c) => c.trim())) return;
+    const line = `Ligne ${i + 2}`;
+    if (cells.slice(headers.length).some((c) => c.trim())) {
+      errors.push(`${line} : trop de colonnes, un texte contenant le séparateur doit être entre guillemets`);
+      return;
+    }
+    const contact: Record<string, string> = {};
+    for (const f of MODULES.contact.fields as readonly Field[]) {
+      let raw = cells[headers.findIndex((h) => CSV_COLUMNS[h] === f.name)] ?? "";
+      if (f.name === "category") {
+        raw = CONTACT_CATEGORIES.find(([, label]) => label.toLowerCase() === raw.trim().toLowerCase())?.[0] ?? raw;
+      }
+      const { value, error } = readField(f, raw);
+      if (error) errors.push(`${line}, ${error}`);
+      contact[f.name] = value;
+    }
+    if (contact.category === "prospect") contact.followUp = "a_contacter";
+    contacts.push(contact);
+  });
+  return { contacts, errors };
+}
 
 /* --- Factures -------------------------------------------------------------- */
 

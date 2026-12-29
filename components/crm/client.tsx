@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { startTransition, useActionState, useEffect, useRef, useState, type ReactNode } from "react";
 import { FormStatus } from "@/components/form-bits";
 import { idle, type FormState } from "@/lib/actions/types";
+import { importContacts } from "@/lib/crm/actions";
 
 /**
  * Formulaire relié à une action serveur, avec retour d'erreur affiché.
@@ -65,6 +66,33 @@ export function LiveRefresh({ ms = 4000 }: { ms?: number }) {
     return () => clearInterval(t);
   }, [router, ms]);
   return null;
+}
+
+/** Le choix du fichier lance l'import : un seul clic, pas de second bouton. */
+export function ImportButton() {
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <ActionForm action={importContacts} className="max-w-xl">
+      <input
+        ref={input}
+        type="file"
+        name="file"
+        accept=".csv,text/csv"
+        hidden
+        onChange={(e) => e.currentTarget.form?.requestSubmit()}
+      />
+      <button
+        type="button"
+        className="btn btn-ghost"
+        onClick={() => {
+          input.current!.value = ""; // sinon, rechoisir le même fichier corrigé ne déclenche rien
+          input.current!.click();
+        }}
+      >
+        Importer un CSV
+      </button>
+    </ActionForm>
+  );
 }
 
 export function PrintButton() {

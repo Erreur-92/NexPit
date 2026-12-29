@@ -7,13 +7,15 @@ import { fail, idle, ok, type FormState } from "@/lib/actions/types";
 import { buildMail, isMailConfigured, sendMail } from "@/lib/mail";
 import { checkRate, clientFingerprint, LIMITS } from "@/lib/rate-limit";
 import { newId, newToken, tokenEquals } from "@/lib/tokens";
-import { findBy, get, insert, INVOICE_LOCK, list, purgeExpired, remove, removeWhere, sql, update } from "./db";
+import { findBy, get, insert, insertMany, INVOICE_LOCK, list, purgeExpired, remove, removeWhere, sql, update } from "./db";
 import {
   clientParty,
+  contactsFromCsv,
   FORMATS,
   isModuleKind,
   MODULES,
   parseAmount,
+  readField,
   sellerParty,
   today,
   VAT_RATES,
@@ -212,12 +214,9 @@ export async function saveRecord(_: FormState, form: FormData): Promise<FormStat
       data[f.name] = form.getAll(f.name).map(String).slice(0, 50);
       continue;
     }
-    const v = str(form, f.name, f.type === "textarea" ? 10_000 : 300);
-    const format = f.type ? FORMATS[f.type] : undefined;
-    if (f.required && !v) errors.push(`${f.label} : obligatoire`);
-    else if (v && f.options && !f.options.some(([k]) => k === v)) errors.push(`${f.label} : valeur invalide`);
-    else if (v && format && !format.test(v)) errors.push(`${f.label} : format invalide`);
-    data[f.name] = v;
+    const { value, error } = readField(f, String(form.get(f.name) ?? ""));
+    if (error) errors.push(error);
+    data[f.name] = value;
   }
   if (kind === "event" && data.start && data.end && String(data.end) <= String(data.start)) {
     errors.push("Fin : doit être après le début");
@@ -237,6 +236,39 @@ export async function saveRecord(_: FormState, form: FormData): Promise<FormStat
   const created = await insert(kind, { ...data, createdBy: me.id });
   // Un projet neuf s'ouvre directement : c'est là qu'on ajoute ses tâches.
   redirect(crmPath(kind === "project" ? `/projets/${created}` : MODULES[kind].path));
+}
+
+/** Import du modèle CSV. Une erreur bloque tout ; une entreprise déjà présente est ignorée, jamais écrasée. */
+export async function importContacts(_: FormState, form: FormData): Promise<FormState> {
+  const me = await requireUser();
+  const file = form.get("file");
+  if (!(file instanceof File) || !file.size) return fail("Choisissez un fichier CSV.");
+  const bytes = await file.arrayBuffer();
+  let text: string;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    text = new TextDecoder("windows-1252").decode(bytes); // CSV enregistré par Excel sous Windows
+  }
+
+  const { contacts, errors } = contactsFromCsv(text);
+  if (errors.length) {
+    const more = errors.length > 5 ? ` (et ${errors.length - 5} autres erreurs)` : "";
+    return fail(`Rien n'a été importé. ${errors.slice(0, 5).join(". ")}${more}.`);
+  }
+
+  const existing = await sql("SELECT data->>'company' AS company FROM crm_records WHERE kind = 'contact'");
+  const seen = new Set(existing.rows.map((r) => String(r.company).toLowerCase()));
+  const skipped: string[] = [];
+  const fresh = contacts.filter((c) => {
+    const key = c.company.toLowerCase();
+    if (seen.has(key)) skipped.push(c.company);
+    else return seen.add(key);
+  });
+  await insertMany("contact", fresh.map((c) => ({ ...c, createdBy: me.id })));
+  refresh();
+  const names = `${skipped.slice(0, 10).join(", ")}${skipped.length > 10 ? "…" : ""}`;
+  return ok(`${fresh.length} fiche(s) importée(s).${skipped.length ? ` ${skipped.length} ignorée(s), entreprise déjà présente (${names}).` : ""}`);
 }
 
 export async function deleteRecord(_: FormState, form: FormData): Promise<FormState> {

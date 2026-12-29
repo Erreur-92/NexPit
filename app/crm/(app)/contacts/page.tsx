@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { Badge, Empty, NewButton, PageHead } from "@/components/crm/ui";
+import { ImportButton } from "@/components/crm/client";
+import { Empty, FollowUpBadge, NewButton, PageHead } from "@/components/crm/ui";
 import { list } from "@/lib/crm/db";
 import { CONTACT_CATEGORIES, labelOf, type Contact } from "@/lib/crm/model";
 import { crmPath, requireUser } from "@/lib/crm/session";
@@ -17,6 +18,7 @@ export default async function ContactsPage({ searchParams }: { searchParams: Pro
   return (
     <>
       <PageHead title="Contacts">
+        <ImportButton />
         <NewButton href="/contacts/nouveau">Nouvelle fiche</NewButton>
       </PageHead>
       <form className="mb-6 max-w-md">
@@ -25,10 +27,10 @@ export default async function ContactsPage({ searchParams }: { searchParams: Pro
       </form>
       {contacts.length ? (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[40rem] border-collapse text-left">
+          <table className="w-full min-w-[52rem] border-collapse text-left">
             <thead>
               <tr className="border-b border-ink">
-                {["Entreprise", "Catégorie", "Interlocuteur", "Email", "Téléphone"].map((h) => (
+                {["Entreprise", "Catégorie", "Suivi", "Interlocuteur", "Email", "Téléphone"].map((h) => (
                   <th key={h} className="label py-2 pr-4">{h}</th>
                 ))}
               </tr>
@@ -39,10 +41,11 @@ export default async function ContactsPage({ searchParams }: { searchParams: Pro
                   <td className="py-2 pr-4">
                     <Link href={crmPath(`/contacts/${c.id}`)} className="link font-semibold">{c.company}</Link>
                   </td>
-                  <td className="py-2 pr-4"><Badge tone={c.category === "client" ? "signal" : "plain"}>{labelOf(CONTACT_CATEGORIES, c.category)}</Badge></td>
+                  <td className="py-2 pr-4">{labelOf(CONTACT_CATEGORIES, c.category)}</td>
+                  <td className="whitespace-nowrap py-2 pr-4"><FollowUpBadge contact={c} /></td>
                   <td className="py-2 pr-4">{c.person}{c.role ? <span className="text-ink-3"> · {c.role}</span> : null}</td>
                   <td className="py-2 pr-4">{c.email ? <a href={`mailto:${c.email}`} className="link">{c.email}</a> : null}</td>
-                  <td className="py-2 pr-4">{c.phone ? <a href={`tel:${c.phone}`} className="link">{c.phone}</a> : null}</td>
+                  <td className="whitespace-nowrap py-2 pr-4">{c.phone ? <a href={`tel:${c.phone}`} className="link">{c.phone}</a> : null}</td>
                 </tr>
               ))}
             </tbody>
